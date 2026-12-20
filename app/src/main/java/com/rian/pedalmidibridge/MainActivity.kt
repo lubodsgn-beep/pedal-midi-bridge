@@ -29,9 +29,9 @@ class MainActivity : Activity() {
 
     private val triggerThreshold = 22
     private val rearmThreshold = 16
-    private val debounceMs = 500L
+    private val debounceMs = 120L
     private val triggerFramesRequired = 2
-    private val rearmFramesRequired = 3
+    private val rearmFramesRequired = 2
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +50,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Filtro: 2 leituras acima de 22 | rearme: 3 leituras até 16"
+            text = "Filtro rápido: 2 leituras acima de 22 | rearme: 2 leituras até 16"
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 12)
@@ -150,7 +150,7 @@ class MainActivity : Activity() {
             audio.startRecording()
             monitoring = true
             startButton.isEnabled = false
-            status.text = "Filtro ativo: confirmação de pulso e bloqueio de vibrações."
+            status.text = "Filtro rápido ativo: confirmação curta e bloqueio de 120 ms."
             Thread {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 val buffer = ShortArray(256)
