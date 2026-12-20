@@ -1,12 +1,5 @@
 # pedal-midi-bridge
 
-Build workflow configured with GitHub Actions.
+Android app that reads pedal pulses from microphone input and sends MIDI CC64.
 
-
-Diagnostic version: microphone input level monitor for checking the analog pedal connection.
-
-Build trigger for input monitor.
-
-Automatic pedal pulse detection: RMS trigger above 12, re-arm at 11 or below, 180 ms debounce; each pulse toggles CC64.
-
-Calibration update: trigger RMS > 22, re-arm RMS <= 16, debounce 300 ms.
+Current filter: RMS trigger > 22 for 2 consecutive 16 ms frames; re-arm at RMS <= 16 for 3 consecutive frames; 500 ms debounce to reject vibration and repeated noise pulses.
