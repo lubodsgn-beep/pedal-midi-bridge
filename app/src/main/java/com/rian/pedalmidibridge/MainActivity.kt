@@ -27,7 +27,7 @@ class MainActivity : Activity() {
     @Volatile private var pulseArmed = true
     @Volatile private var lastPulseAt = 0L
 
-    private val triggerThreshold = 35
+    private val triggerThreshold = 40
     private val rearmThreshold = 20
     private val debounceMs = 120L
 
@@ -48,7 +48,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Resposta imediata: 1 leitura acima de 35 | rearme até 20"
+            text = "Resposta imediata: 1 leitura acima de 40 | rearme até 20"
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 12)
@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             audio.startRecording()
             monitoring = true
             startButton.isEnabled = false
-            status.text = "Resposta imediata ativa: acima de 35, rearme até 20 e bloqueio de 120 ms."
+            status.text = "Resposta imediata ativa: acima de 40, rearme até 20 e bloqueio de 120 ms."
             Thread {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 val buffer = ShortArray(256)
