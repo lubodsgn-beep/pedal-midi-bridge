@@ -8,6 +8,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Bundle
 import android.os.Process
+import android.os.SystemClock
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
@@ -19,7 +20,16 @@ class MainActivity : Activity() {
     @Volatile private var monitoring = false
     private lateinit var status: TextView
     private lateinit var level: TextView
+    private lateinit var pedalState: TextView
     private lateinit var startButton: Button
+
+    @Volatile private var pedalPressed = false
+    @Volatile private var pulseArmed = true
+    @Volatile private var lastPulseAt = 0L
+
+    private val triggerThreshold = 12
+    private val rearmThreshold = 11
+    private val debounceMs = 180L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,10 +48,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Diagnóstico da entrada P2"
+            text = "Detecção automática: limiar RMS > 12"
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 12)
+        }
+        pedalState = TextView(this).apply {
+            text = "Pedal: SOLTO"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 12)
         }
         level = TextView(this).apply {
             text = "Nível de sinal: —"
@@ -50,11 +66,11 @@ class MainActivity : Activity() {
             setPadding(0, 12, 0, 20)
         }
         startButton = Button(this).apply {
-            text = "INICIAR TESTE DE ENTRADA"
+            text = "INICIAR DETECÇÃO DO PEDAL"
             setOnClickListener { requestAndStart() }
         }
         val stopButton = Button(this).apply {
-            text = "PARAR TESTE"
+            text = "PARAR DETECÇÃO"
             setOnClickListener { stopMonitoring() }
         }
         val midiDown = Button(this).apply {
@@ -73,6 +89,7 @@ class MainActivity : Activity() {
         }
         layout.addView(title)
         layout.addView(status)
+        layout.addView(pedalState)
         layout.addView(level)
         layout.addView(startButton)
         layout.addView(stopButton)
@@ -122,10 +139,14 @@ class MainActivity : Activity() {
                 return
             }
             recorder = audio
+            pedalPressed = false
+            pulseArmed = true
+            lastPulseAt = 0L
+            pedalState.text = "Pedal: SOLTO"
             audio.startRecording()
             monitoring = true
             startButton.isEnabled = false
-            status.text = "Ouvindo entrada de áudio. Pressione e solte o pedal."
+            status.text = "Detectando pulsos. Primeiro pulso = pressionar."
             Thread {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 val buffer = ShortArray(1024)
@@ -140,8 +161,26 @@ class MainActivity : Activity() {
                             peak = maxOf(peak, kotlin.math.abs(v))
                         }
                         val rms = sqrt(sum / count).toInt()
+                        val now = SystemClock.elapsedRealtime()
+                        var newPedalState: Boolean? = null
+
+                        if (rms <= rearmThreshold) {
+                            pulseArmed = true
+                        } else if (rms > triggerThreshold && pulseArmed && now - lastPulseAt >= debounceMs) {
+                            pulseArmed = false
+                            lastPulseAt = now
+                            pedalPressed = !pedalPressed
+                            newPedalState = pedalPressed
+                        }
+
                         runOnUiThread {
-                            level.text = "Sinal RMS: $rms   Pico: $peak"
+                            level.text = "RMS: $rms   Pico: $peak"
+                            if (newPedalState != null) {
+                                val pressed = newPedalState
+                                PedalMidiDeviceService.active?.sendSustain(pressed)
+                                pedalState.text = if (pressed) "Pedal: PRESSIONADO" else "Pedal: SOLTO"
+                                status.text = if (pressed) "CC64 = 127 enviado" else "CC64 = 0 enviado"
+                            }
                         }
                     } else if (count < 0) {
                         runOnUiThread { status.text = "Erro lendo a entrada: $count" }
@@ -165,7 +204,7 @@ class MainActivity : Activity() {
 
     private fun stopMonitoring() {
         monitoring = false
-        status.text = "Teste de entrada parado."
+        status.text = "Detecção parada."
         startButton.isEnabled = true
     }
 
