@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.software.midi" android:required="true" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application android:allowBackup="false" android:label="Pedal MIDI Bridge" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
