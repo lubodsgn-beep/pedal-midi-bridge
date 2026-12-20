@@ -25,8 +25,20 @@ class PedalAudioService : Service() {
     private var audioThread: Thread? = null
 
     private val triggerThreshold = 40
-    private val rearmThreshold = 20
     private val debounceMs = 120L
+    private var noiseFloor = 9.0
+    private val rmsHistory = ArrayDeque<Int>(3)
+
+    private fun medianRms(value: Int): Int {
+        rmsHistory.addLast(value)
+        if (rmsHistory.size > 3) rmsHistory.removeFirst()
+        if (rmsHistory.size < 3) return value
+        return rmsHistory.sorted()[1]
+    }
+
+    private fun adaptiveRearmThreshold(): Int {
+        return maxOf(20, (noiseFloor * 1.6 + 8.0).toInt())
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -101,9 +113,11 @@ class PedalAudioService : Service() {
             pedalPressed = false
             pulseArmed = true
             lastPulseAt = 0L
+            noiseFloor = 9.0
+            rmsHistory.clear()
             audio.startRecording()
             monitoring = true
-            sendStatus("Captura ativa em segundo plano. Trigger 40 / rearme 20 / debounce 120 ms.", true)
+            sendStatus("Captura ativa. Trigger 40 / rearme adaptativo / filtro mediano / debounce 120 ms.", true)
 
             audioThread = Thread {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -118,10 +132,17 @@ class PedalAudioService : Service() {
                             sum += v.toDouble() * v.toDouble()
                             peak = maxOf(peak, kotlin.math.abs(v))
                         }
-                        val rms = sqrt(sum / count).toInt()
+                        val rawRms = sqrt(sum / count).toInt()
+                        val rms = medianRms(rawRms)
                         val now = SystemClock.elapsedRealtime()
                         var changed: Boolean? = null
-                        if (rms <= rearmThreshold) {
+
+                        // Aprende lentamente o ruído de fundo apenas fora de eventos.
+                        if (pulseArmed && rms <= triggerThreshold) {
+                            noiseFloor = noiseFloor * 0.98 + rms * 0.02
+                        }
+
+                        if (rms <= adaptiveRearmThreshold()) {
                             pulseArmed = true
                         } else if (rms > triggerThreshold && pulseArmed && now - lastPulseAt >= debounceMs) {
                             pulseArmed = false
