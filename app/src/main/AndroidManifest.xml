@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.software.midi" android:required="true" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <application android:allowBackup="false" android:label="Pedal MIDI Bridge" android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
@@ -8,7 +10,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".PedalMidiDeviceService" android:label="Pedal MIDI Bridge" android:permission="android.permission.BIND_MIDI_DEVICE_SERVICE" android:exported="true">
+        <service
+            android:name=".PedalAudioService"
+            android:label="Pedal MIDI Bridge - Captura"
+            android:foregroundServiceType="microphone"
+            android:exported="false" />
+        <service android:name=".PedalMidiDeviceService"
+            android:label="Pedal MIDI Bridge"
+            android:permission="android.permission.BIND_MIDI_DEVICE_SERVICE"
+            android:exported="true">
             <intent-filter><action android:name="android.media.midi.MidiDeviceService" /></intent-filter>
             <meta-data android:name="android.media.midi.MidiDeviceService" android:resource="@xml/midi_device_info" />
         </service>
