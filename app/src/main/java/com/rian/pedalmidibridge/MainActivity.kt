@@ -12,7 +12,6 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.core.app.ActivityCompat
 import kotlin.math.sqrt
 
 class MainActivity : Activity() {
@@ -84,7 +83,7 @@ class MainActivity : Activity() {
 
     private fun requestAndStart() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
         } else {
             startMonitoring()
         }
