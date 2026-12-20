@@ -2,38 +2,64 @@ package com.rian.pedalmidibridge
 
 import android.Manifest
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.media.AudioFormat
-import android.media.AudioRecord
-import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
-import android.os.Process
-import android.os.SystemClock
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
-import kotlin.math.sqrt
 
 class MainActivity : Activity() {
-    private var recorder: AudioRecord? = null
-    @Volatile private var monitoring = false
     private lateinit var status: TextView
     private lateinit var level: TextView
     private lateinit var pedalState: TextView
     private lateinit var startButton: Button
 
-    @Volatile private var pedalPressed = false
-    @Volatile private var pulseArmed = true
-    @Volatile private var lastPulseAt = 0L
-
-    private val triggerThreshold = 40
-    private val rearmThreshold = 20
-    private val debounceMs = 120L
+    private val updates = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                PedalAudioService.ACTION_UPDATE -> {
+                    val rms = intent.getIntExtra(PedalAudioService.EXTRA_RMS, 0)
+                    val peak = intent.getIntExtra(PedalAudioService.EXTRA_PEAK, 0)
+                    level.text = "RMS: $rms   Pico: $peak"
+                    if (intent.hasExtra(PedalAudioService.EXTRA_PRESSED)) {
+                        val pressed = intent.getBooleanExtra(PedalAudioService.EXTRA_PRESSED, false)
+                        pedalState.text = if (pressed) "Pedal: PRESSIONADO" else "Pedal: SOLTO"
+                        status.text = if (pressed) "CC64 = 127 enviado" else "CC64 = 0 enviado"
+                    }
+                }
+                PedalAudioService.ACTION_STATUS -> {
+                    status.text = intent.getStringExtra(PedalAudioService.EXTRA_MESSAGE) ?: "Monitoramento ativo"
+                    val running = intent.getBooleanExtra(PedalAudioService.EXTRA_RUNNING, false)
+                    startButton.isEnabled = !running
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         buildScreen()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter().apply {
+            addAction(PedalAudioService.ACTION_UPDATE)
+            addAction(PedalAudioService.ACTION_STATUS)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(updates, filter, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(updates, filter)
+    }
+
+    override fun onStop() {
+        try { unregisterReceiver(updates) } catch (_: Exception) {}
+        super.onStop()
     }
 
     private fun buildScreen() {
@@ -48,7 +74,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Resposta imediata: 1 leitura acima de 40 | rearme até 20"
+            text = "Pronto para iniciar"
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 12)
@@ -71,7 +97,11 @@ class MainActivity : Activity() {
         }
         val stopButton = Button(this).apply {
             text = "PARAR DETECÇÃO"
-            setOnClickListener { stopMonitoring() }
+            setOnClickListener {
+                startServiceCommand(PedalAudioService.ACTION_STOP)
+                status.text = "Solicitando parada..."
+                startButton.isEnabled = true
+            }
         }
         val midiDown = Button(this).apply {
             text = "TESTAR MIDI: PRESSIONAR"
@@ -102,116 +132,25 @@ class MainActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
         } else {
-            startMonitoring()
+            startServiceCommand(PedalAudioService.ACTION_START)
+        }
+    }
+
+    private fun startServiceCommand(action: String) {
+        val intent = Intent(this, PedalAudioService::class.java).setAction(action)
+        if (action == PedalAudioService.ACTION_START && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
         }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 41 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            startMonitoring()
+            startServiceCommand(PedalAudioService.ACTION_START)
         } else if (requestCode == 41) {
             status.text = "Permissão do microfone negada."
         }
-    }
-
-    private fun startMonitoring() {
-        if (monitoring) return
-        val sampleRate = 16000
-        val minBuffer = AudioRecord.getMinBufferSize(
-            sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
-        )
-        if (minBuffer <= 0) {
-            status.text = "Não foi possível iniciar a entrada de áudio."
-            return
-        }
-        try {
-            val audio = AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                maxOf(minBuffer, 4096)
-            )
-            if (audio.state != AudioRecord.STATE_INITIALIZED) {
-                audio.release()
-                status.text = "Entrada de áudio indisponível."
-                return
-            }
-            recorder = audio
-            pedalPressed = false
-            pulseArmed = true
-            lastPulseAt = 0L
-            pedalState.text = "Pedal: SOLTO"
-            audio.startRecording()
-            monitoring = true
-            startButton.isEnabled = false
-            status.text = "Resposta imediata ativa: acima de 40, rearme até 20 e bloqueio de 120 ms."
-            Thread {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-                val buffer = ShortArray(256)
-                while (monitoring) {
-                    val count = audio.read(buffer, 0, buffer.size)
-                    if (count > 0) {
-                        var sum = 0.0
-                        var peak = 0
-                        for (i in 0 until count) {
-                            val v = buffer[i].toInt()
-                            sum += v.toDouble() * v.toDouble()
-                            peak = maxOf(peak, kotlin.math.abs(v))
-                        }
-                        val rms = sqrt(sum / count).toInt()
-                        val now = SystemClock.elapsedRealtime()
-                        var newPedalState: Boolean? = null
-
-                        if (rms <= rearmThreshold) {
-                            pulseArmed = true
-                        } else if (rms > triggerThreshold &&
-                            pulseArmed && now - lastPulseAt >= debounceMs
-                        ) {
-                            pulseArmed = false
-                            lastPulseAt = now
-                            pedalPressed = !pedalPressed
-                            newPedalState = pedalPressed
-                        }
-
-                        runOnUiThread {
-                            level.text = "RMS: $rms   Pico: $peak"
-                            if (newPedalState != null) {
-                                val pressed = newPedalState
-                                PedalMidiDeviceService.active?.sendSustain(pressed)
-                                pedalState.text = if (pressed) "Pedal: PRESSIONADO" else "Pedal: SOLTO"
-                                status.text = if (pressed) "CC64 = 127 enviado" else "CC64 = 0 enviado"
-                            }
-                        }
-                    } else if (count < 0) {
-                        runOnUiThread { status.text = "Erro lendo a entrada: $count" }
-                        break
-                    }
-                }
-                try { audio.stop() } catch (_: Exception) {}
-                audio.release()
-                runOnUiThread {
-                    if (recorder === audio) recorder = null
-                    startButton.isEnabled = true
-                    if (!isFinishing) level.text = "Nível de sinal: —"
-                }
-            }.start()
-        } catch (e: SecurityException) {
-            status.text = "Permissão de microfone necessária."
-        } catch (e: Exception) {
-            status.text = "Falha ao abrir entrada: ${e.message}"
-        }
-    }
-
-    private fun stopMonitoring() {
-        monitoring = false
-        status.text = "Detecção parada."
-        startButton.isEnabled = true
-    }
-
-    override fun onDestroy() {
-        stopMonitoring()
-        super.onDestroy()
     }
 }
