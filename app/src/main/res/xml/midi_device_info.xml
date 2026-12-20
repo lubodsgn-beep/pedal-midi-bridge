@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<devices xmlns:android="http://schemas.android.com/apk/res/android">
-    <device android:name="Pedal MIDI Bridge" android:manufacturer="Pedal MIDI Bridge" android:product="Sustain Controller" android:version="1" android:input-port-count="0" android:output-port-count="1" />
+<devices>
+    <device name="Pedal MIDI Bridge" manufacturer="Pedal MIDI Bridge" product="Sustain Controller" version="1">
+        <output-port name="Sustain CC64" />
+    </device>
 </devices>
