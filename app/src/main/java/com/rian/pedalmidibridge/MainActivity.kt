@@ -30,8 +30,6 @@ class MainActivity : Activity() {
     private val triggerThreshold = 22
     private val rearmThreshold = 16
     private val debounceMs = 120L
-    private val triggerFramesRequired = 2
-    private val rearmFramesRequired = 2
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,7 +48,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Filtro rápido: 2 leituras acima de 22 | rearme: 2 leituras até 16"
+            text = "Resposta imediata: 1 leitura acima de 22 | rearme até 16"
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 12)
@@ -144,13 +142,11 @@ class MainActivity : Activity() {
             pedalPressed = false
             pulseArmed = true
             lastPulseAt = 0L
-            var highFrameCount = 0
-            var lowFrameCount = 0
             pedalState.text = "Pedal: SOLTO"
             audio.startRecording()
             monitoring = true
             startButton.isEnabled = false
-            status.text = "Filtro rápido ativo: confirmação curta e bloqueio de 120 ms."
+            status.text = "Resposta imediata ativa: 1 leitura e bloqueio de 120 ms."
             Thread {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 val buffer = ShortArray(256)
@@ -169,25 +165,14 @@ class MainActivity : Activity() {
                         var newPedalState: Boolean? = null
 
                         if (rms <= rearmThreshold) {
-                            lowFrameCount++
-                            highFrameCount = 0
-                            if (lowFrameCount >= rearmFramesRequired) {
-                                pulseArmed = true
-                            }
-                        } else if (rms > triggerThreshold) {
-                            lowFrameCount = 0
-                            highFrameCount++
-                            if (highFrameCount >= triggerFramesRequired &&
-                                pulseArmed && now - lastPulseAt >= debounceMs
-                            ) {
-                                pulseArmed = false
-                                lastPulseAt = now
-                                pedalPressed = !pedalPressed
-                                newPedalState = pedalPressed
-                            }
-                        } else {
-                            highFrameCount = 0
-                            lowFrameCount = 0
+                            pulseArmed = true
+                        } else if (rms > triggerThreshold &&
+                            pulseArmed && now - lastPulseAt >= debounceMs
+                        ) {
+                            pulseArmed = false
+                            lastPulseAt = now
+                            pedalPressed = !pedalPressed
+                            newPedalState = pedalPressed
                         }
 
                         runOnUiThread {
