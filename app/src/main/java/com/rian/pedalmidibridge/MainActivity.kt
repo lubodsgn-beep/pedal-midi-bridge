@@ -27,9 +27,9 @@ class MainActivity : Activity() {
     @Volatile private var pulseArmed = true
     @Volatile private var lastPulseAt = 0L
 
-    private val triggerThreshold = 12
-    private val rearmThreshold = 11
-    private val debounceMs = 180L
+    private val triggerThreshold = 22
+    private val rearmThreshold = 16
+    private val debounceMs = 300L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +48,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         status = TextView(this).apply {
-            text = "Detecção automática: limiar RMS > 12"
+            text = "Detecção automática: disparo > 22 | rearme ≤ 16"
             textSize = 17f
             gravity = Gravity.CENTER
             setPadding(0, 20, 0, 12)
@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             audio.startRecording()
             monitoring = true
             startButton.isEnabled = false
-            status.text = "Detectando pulsos. Primeiro pulso = pressionar."
+            status.text = "Detectando pulsos: dispara acima de 22, rearma em 16 ou menos."
             Thread {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
                 val buffer = ShortArray(1024)
